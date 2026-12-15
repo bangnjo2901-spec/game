@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Golden Brawl</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap">
+<style>
+  :root{
+    --bg:#0e0d14; --panel:#1a1826; --ink:#f6f0dc; --muted:#a29fb8;
+    --me:#ffc400; --foe:#a66bff; --kick:#ff8a3d; --block:#5a6bd8;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:'Chakra Petch',system-ui,sans-serif;overflow:hidden;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  canvas#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+  #hud{position:fixed;top:0;left:0;right:0;display:flex;gap:26px;pointer-events:none;
+    padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))}
+  .bar{flex:1}
+  .bar .name{font-weight:700;font-size:14px;margin-bottom:4px;letter-spacing:.04em}
+  .bar .track{height:15px;background:#07060c;border:2px solid #000;transform:skewX(-14deg);overflow:hidden}
+  .bar .fill{height:100%;width:100%;transition:width .18s ease-out}
+  #meBar .fill{background:var(--me)}
+  #foeBar{text-align:right}
+  #foeBar .fill{background:var(--foe);margin-left:auto}
+
+  #toast{position:fixed;top:30%;left:0;right:0;text-align:center;font-weight:700;
+    font-size:clamp(30px,7vw,70px);pointer-events:none;opacity:0;text-shadow:0 4px 0 #000}
+  #toast.show{animation:pop .7s ease-out}
+  @keyframes pop{0%{opacity:0;transform:scale(.6)}20%{opacity:1;transform:scale(1.08)}80%{opacity:1}100%{opacity:0;transform:scale(1)}}
+
+  #pad{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:flex-end;
+    pointer-events:none;
+    padding:0 max(16px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+  .dpad,.acts{display:flex;gap:12px;align-items:flex-end}
+  #pad button{pointer-events:auto;touch-action:none;font:inherit;font-weight:700;color:#150f00;
+    border:2px solid #000;border-radius:50%;width:84px;height:84px;font-size:14px;letter-spacing:.03em;
+    box-shadow:4px 4px 0 #000;cursor:pointer}
+  #pad button.on{transform:translate(3px,3px);box-shadow:1px 1px 0 #000;filter:brightness(1.25)}
+  #pad .arrow{background:#3b3757;color:var(--ink);font-size:28px;width:78px;height:78px}
+  #pad .punch{background:var(--me);width:98px;height:98px;font-size:16px}
+  #pad .kick{background:var(--kick)}
+  #pad .block{background:var(--block);color:#fff}
+
+  #overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(8,7,13,.84);padding:16px}
+  .card{width:min(520px,100%);max-height:94vh;overflow:auto;background:var(--panel);
+    border:2px solid #000;padding:26px;box-shadow:8px 8px 0 #000}
+  h1{margin:0 0 6px;font-size:34px;line-height:1.05;color:var(--me)}
+  p{color:var(--muted);line-height:1.5;margin:8px 0}
+  ul{padding-left:18px;margin:10px 0 16px;line-height:1.7}
+  li b{color:var(--ink)}
+  .start{font:inherit;font-weight:700;padding:14px 22px;border:2px solid #000;cursor:pointer;
+    background:var(--me);color:#1a1405;box-shadow:4px 4px 0 #000;font-size:17px}
+  .start:active{transform:translate(2px,2px);box-shadow:2px 2px 0 #000}
+  .start:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+
+  #rotate{position:fixed;left:0;right:0;bottom:30%;text-align:center;font-weight:700;
+    background:var(--me);color:#1a1405;padding:10px;display:none;z-index:5}
+  @media (orientation:portrait){#rotate{display:block}}
+  @media (max-height:520px){
+    #pad button{width:70px;height:70px;font-size:12px}
+    #pad .arrow{width:66px;height:66px;font-size:24px}
+    #pad .punch{width:84px;height:84px}
+    .card{padding:16px} h1{font-size:26px} ul{margin:6px 0 10px;line-height:1.45}
+    .bar .name{font-size:12px;margin-bottom:2px} .bar .track{height:11px}
+  }
+  @media (prefers-reduced-motion:reduce){#toast.show{animation:none;opacity:1}}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud">
+  <div class="bar" id="meBar"><div class="name">KAMU</div><div class="track"><div class="fill"></div></div></div>
+  <div class="bar" id="foeBar"><div class="name">LAWAN</div><div class="track"><div class="fill"></div></div></div>
+</div>
+<div id="toast"></div>
+<div id="rotate">Putar HP ke posisi landscape</div>
+
+<div id="pad">
+  <div class="dpad">
+    <button class="arrow" data-act="left" aria-label="Mundur">◀</button>
+    <button class="arrow" data-act="right" aria-label="Maju">▶</button>
+  </div>
+  <div class="acts">
+    <button class="block" data-act="block">BLOCK</button>
+    <button class="kick" data-act="kick">KICK</button>
+    <button class="punch" data-act="punch">PUNCH</button>
+  </div>
+</div>
+
+<div id="overlay"><div class="card">
+  <h1>Golden Brawl</h1>
+  <p>Duel melawan petarung armor ungu. Habiskan nyawanya sebelum nyawamu habis.</p>
+  <ul>
+    <li><b>◀ ▶</b> mundur / maju</li>
+    <li><b>PUNCH</b> cepat, damage kecil</li>
+    <li><b>KICK</b> lebih lambat, damage besar, jangkauan jauh</li>
+    <li><b>BLOCK</b> tahan untuk mengurangi damage</li>
+  </ul>
+  <p>Lawan menyala sebelum menyerang. Tangkis atau mundur supaya seranganmu meleset. Keyboard: A/D gerak, J pukul, L tendang, K tangkis.</p>
+  <button class="start" id="startBtn">Mulai bertarung</button>
+</div></div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const lerp = (a,b,k) => a + (b-a)*k;
+
+/* ---------- scene ---------- */
+const renderer = new THREE.WebGLRenderer({canvas:$('scene'), antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e0d14);
+scene.fog = new THREE.Fog(0x0e0d14, 9, 24);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
+function resize(){
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+scene.add(new THREE.HemisphereLight(0xd8d0ff, 0x1c1628, 1.2));
+const key = new THREE.DirectionalLight(0xfff0d0, 2.4); key.position.set(3,6,5); scene.add(key);
+const rim = new THREE.DirectionalLight(0xa66bff, 1.8); rim.position.set(-4,3,-5); scene.add(rim);
+
+const floor = new THREE.Mesh(new THREE.CircleGeometry(10,64),
+  new THREE.MeshStandardMaterial({color:0x1a1826, roughness:.9}));
+floor.rotation.x = -Math.PI/2; scene.add(floor);
+const grid = new THREE.GridHelper(20, 20, 0x3b3757, 0x26233a); grid.position.y = .01; scene.add(grid);
+for(let i=-3;i<=3;i++){
+  const h = 5 + Math.abs(i)*.4;
+  const p = new THREE.Mesh(new THREE.BoxGeometry(.18,h,.18),
+    new THREE.MeshStandardMaterial({color:0x111111, emissive:0xffc400, emissiveIntensity:.35}));
+  p.position.set(i*2.4, h/2, -5.5); scene.add(p);
+}
+
+/* ---------- karakter armor (orisinal) ---------- */
+const GOLD = {gold:0xf5b800, gold2:0xd79a00, under:0x2d2a2a, gem:0x3ddc2f, eye:0xffffff, aura:0xffd21f};
+const VIOLET = {gold:0x8a4dff, gold2:0x5b2fc4, under:0x1b1722, gem:0x2fd8ff, eye:0xffd0ff, aura:0xb07dff};
+
+function buildTitan(c){
+  const mk = (col, r=.45, m=.2) => new THREE.MeshStandardMaterial({color:col, roughness:r, metalness:m, emissive:0x000000});
+  const gold = mk(c.gold,.35,.35), gold2 = mk(c.gold2,.45,.3), under = mk(c.under,.85,0);
+  const gem = new THREE.MeshStandardMaterial({color:c.gem, roughness:.2, emissive:c.gem, emissiveIntensity:.5});
+  const eye = new THREE.MeshBasicMaterial({color:c.eye});
+  const root = new THREE.Group();
+  const add = (p, geo, mat, x=0, y=0, z=0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x,y,z); p.add(m); return m; };
+
+  add(root, new THREE.CapsuleGeometry(.26,.3,6,14), under, 0,1.2,0).scale.set(1.35,1,.85);
+  [1.44,1.31,1.18].forEach((y,i) => {
+    add(root, new THREE.CylinderGeometry(.115,.115,.64-i*.05,14), gold, 0,y,.17).rotation.z = Math.PI/2;
+  });
+  add(root, new THREE.CylinderGeometry(.22,.2,.12,14), gold2, 0,.98,0).scale.set(1.25,1,.8);
+  add(root, new THREE.OctahedronGeometry(.06), gem, 0,.96,.2);
+  [-1,1].forEach(s => {
+    add(root, new THREE.SphereGeometry(.17,16,12), gold, s*.43,1.5,0).scale.set(1.05,.85,1.05);
+    add(root, new THREE.CylinderGeometry(.14,.14,.14,14), gold2, s*.43,1.38,0);
+  });
+
+  const head = new THREE.Group(); head.position.set(0,1.82,0); root.add(head);
+  add(head, new THREE.SphereGeometry(.12,16,12), under, 0,-.02,0);
+  add(head, new THREE.SphereGeometry(.14,18,12,0,Math.PI*2,0,Math.PI*.58), gold, 0,.02,0);
+  add(head, new THREE.BoxGeometry(.26,.04,.12), gold2, 0,.06,.09);
+  add(head, new THREE.BoxGeometry(.2,.03,.02), eye, 0,.02,.125);
+  add(head, new THREE.OctahedronGeometry(.035), gem, 0,.11,.12);
+  add(head, new THREE.BoxGeometry(.03,.14,.22), gold2, 0,.16,-.04).rotation.x = -.3;
+
+  const arms = [];
+  [-1,1].forEach(s => {
+    const up = new THREE.Group(); up.position.set(s*.46,1.5,0); root.add(up);
+    add(up, new THREE.CylinderGeometry(.1,.085,.34,12), gold, 0,-.17,0);
+    const fore = new THREE.Group(); fore.position.set(0,-.34,0); up.add(fore);
+    add(fore, new THREE.SphereGeometry(.085,10,8), under);
+    add(fore, new THREE.CylinderGeometry(.1,.085,.3,12), gold2, 0,-.17,0);
+    add(fore, new THREE.BoxGeometry(.14,.16,.16), under, 0,-.38,0);
+    arms.push({up, fore});
+  });
+
+  const legs = [];
+  [-1,1].forEach(s => {
+    const leg = new THREE.Group(); leg.position.set(s*.16,.95,0); root.add(leg);
+    add(leg, new THREE.CylinderGeometry(.14,.11,.5,12), gold, 0,-.25,0);
+    add(leg, new THREE.SphereGeometry(.07,10,8), gem, 0,-.5,.1);
+    add(leg, new THREE.CylinderGeometry(.1,.085,.42,12), gold2, 0,-.72,0);
+    add(leg, new THREE.BoxGeometry(.16,.08,.28), gold, 0,-.94,.05);
+    legs.push(leg);
+  });
+
+  const aura = new THREE.Group(); aura.position.y = 1.0; root.add(aura);
+  const auraMat = new THREE.MeshBasicMaterial({color:c.aura, transparent:true, opacity:.5});
+  const rings = [];
+  for(let i=0;i<3;i++){
+    const r = new THREE.Mesh(new THREE.TorusGeometry(.78+i*.12,.012,6,48), auraMat);
+    r.rotation.x = Math.PI/2 + (i-1)*.35; r.position.y = -.4 + i*.45;
+    aura.add(r); rings.push(r);
+  }
+  return {root, arms, legs, rings, flash:[gold,gold2,under]};
+}
+
+const shadowGeo = new THREE.CircleGeometry(.55,24);
+function makeFighter(facing, pal){
+  const rig = buildTitan(pal);
+  const pivot = new THREE.Group();
+  rig.root.rotation.y = facing*Math.PI/2;   // model menghadap +z, putar ke arah lawan
+  pivot.add(rig.root); scene.add(pivot);
+  const shadow = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:.45}));
+  shadow.rotation.x = -Math.PI/2; shadow.position.y = .02; scene.add(shadow);
+  return {pivot, rig, facing, shadow, mv:0, lastX:0, ph:facing>0?0:1.7};
+}
+const F = [makeFighter(1, GOLD), makeFighter(-1, VIOLET)];
+
+function pose(f, o, t, dt){
+  const {pivot, rig, facing} = f;
+  const hover = .3 + Math.sin(t*2 + f.ph)*.05 - o.hurt*.1;
+  pivot.position.set(o.x + facing*o.lunge, hover, 0);
+  pivot.rotation.z = -facing * o.lean * .3;
+  f.shadow.position.x = o.x;
+  f.shadow.scale.setScalar(1 - hover*.35);
+  rig.flash.forEach(m => m.emissive.setRGB(o.glow, o.glow*.25, o.glow*.05));
+  f.mv += (Math.min(Math.abs(o.x - f.lastX)/Math.max(dt,.001), 3) - f.mv) * .2; f.lastX = o.x;
+
+  rig.arms.forEach((a,i) => {
+    let u = -.5, fo = -1.4, z = 0;
+    u = lerp(u, -1.25, o.block); fo = lerp(fo, -1.95, o.block); z = (i?-1:1)*.85*o.block;
+    if(o.atk === 'punch' && i === o.arm){
+      u = lerp(u, .6, o.wind);   fo = lerp(fo, -1.2, o.wind);
+      u = lerp(u, -1.57, o.fwd); fo = lerp(fo, -.05, o.fwd);
+    }
+    u = lerp(u, .3, o.hurt); fo = lerp(fo, -.3, o.hurt);
+    a.up.rotation.set(u, 0, z); a.fore.rotation.x = fo;
+  });
+  const sw = Math.sin(t*9) * f.mv * .3;
+  rig.legs.forEach((l,i) => {
+    let r = .12 + Math.sin(t*2 + i)*.04 + (i ? sw : -sw);
+    if(o.atk === 'kick' && i === 1){ r = lerp(r, .5, o.wind); r = lerp(r, -1.5, o.fwd); }
+    l.rotation.x = r;
+  });
+  rig.rings.forEach((r,i) => r.rotation.z += dt*(1.5 + i*.7));
+}
+
+/* ---------- input ---------- */
+const held = new Set();
+let queued = null, qt = 0;
+function press(a){ if(a === 'punch' || a === 'kick'){ queued = a; qt = .25; } else held.add(a); }
+function release(a){ held.delete(a); }
+const KEYMAP = {KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right', KeyK:'block', ShiftLeft:'block', KeyJ:'punch', Space:'punch', KeyL:'kick'};
+addEventListener('keydown', e => { const a = KEYMAP[e.code]; if(!a || e.repeat) return; press(a); e.preventDefault(); });
+addEventListener('keyup', e => { const a = KEYMAP[e.code]; if(a) release(a); });
+document.querySelectorAll('#pad button').forEach(b => {
+  const a = b.dataset.act;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on'); press(a); });
+  const up = () => { b.classList.remove('on'); release(a); };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+});
+addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- game ---------- */
+const ATK = {
+  punch:{dur:.38, hitAt:.12, dmg:8,  range:1.5, lunge:.3},
+  kick: {dur:.62, hitAt:.28, dmg:14, range:1.8, lunge:.25}
+};
+const EWIND = {punch:.55, kick:.72};
+const EDMG = {punch:9, kick:13};
+const ERANGE = {punch:1.5, kick:1.8};
+
+const P = {x:-1.6, hp:100, atk:null, hurt:0, bk:0, arm:0};
+const E = {x:1.6, hp:100, state:'approach', t:0, wait:1, hurt:0, bk:0, arm:0, kind:'punch', struck:false};
+let phase = 'menu', shake = 0;
+const sparks = [];
+const sparkGeo = new THREE.BoxGeometry(.07,.07,.07);
+
+function toast(t, color){
+  const el = $('toast'); el.textContent = t; el.style.color = color || 'var(--ink)';
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+}
+function burst(x, color){
+  const mat = new THREE.MeshBasicMaterial({color: color || 0xffc400});
+  for(let i=0;i<12;i++){
+    const m = new THREE.Mesh(sparkGeo, mat); m.position.set(x, 1.4, .2); scene.add(m);
+    sparks.push({m, v:new THREE.Vector3((Math.random()-.5)*4, Math.random()*3.5, (Math.random()-.5)*2), life:.5});
+  }
+}
+function updateBars(){
+  $('meBar').querySelector('.fill').style.width = Math.max(P.hp,0) + '%';
+  $('foeBar').querySelector('.fill').style.width = Math.max(E.hp,0) + '%';
+}
+function reset(){
+  Object.assign(P, {x:-1.6, hp:100, atk:null, hurt:0, bk:0});
+  Object.assign(E, {x:1.6, hp:100, state:'approach', t:0, wait:1, hurt:0, bk:0, struck:false});
+  updateBars();
+}
+function hitEnemy(d){
+  E.hp -= d; E.hurt = .35; E.state = 'stagger'; E.t = 0; E.x += .3; burst(E.x, 0xa66bff); shake = d > 10 ? .35 : .22; updateBars();
+  if(E.hp <= 0) end(true);
+}
+function hitPlayer(d){
+  if(P.bk > .5){ P.hp -= Math.ceil(d*.25); toast('DITANGKIS', '#ffc400'); shake = .08; P.x -= .1; }
+  else { P.hp -= d; P.hurt = .35; P.x -= .35; P.atk = null; burst(P.x, 0xffc400); shake = .3; }
+  updateBars();
+  if(P.hp <= 0) end(false);
+}
+function end(win){
+  phase = 'ko'; toast(win ? 'MENANG!' : 'KALAH', win ? '#ffc400' : '#a66bff');
+  setTimeout(() => {
+    $('pad').style.display = 'none';
+    $('overlay').style.display = 'flex';
+    $('overlay').querySelector('h1').textContent = win ? 'Kamu menang!' : 'Kamu kalah';
+    $('startBtn').textContent = 'Main lagi';
+  }, 1400);
+}
+
+function update(dt){
+  P.hurt = Math.max(0, P.hurt - dt); E.hurt = Math.max(0, E.hurt - dt);
+  qt -= dt; if(qt <= 0) queued = null;
+
+  const blocking = held.has('block') && !P.atk && P.hurt <= 0;
+  P.bk += ((blocking ? 1 : 0) - P.bk) * Math.min(1, dt*16);
+  const dir = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
+  if(P.hurt <= 0 && !blocking) P.x += dir * (P.atk ? 1.0 : 2.4) * dt;
+  P.x = clamp(P.x, -3.4, E.x - .8);
+
+  if(queued && !P.atk && P.hurt <= 0 && !blocking){
+    P.atk = {type:queued, t:0, hit:false, ...ATK[queued]};
+    if(queued === 'punch') P.arm ^= 1;
+    queued = null;
+  }
+  if(P.atk){
+    P.atk.t += dt;
+    if(!P.atk.hit && P.atk.t >= P.atk.hitAt){
+      P.atk.hit = true;
+      if(E.x - P.x <= P.atk.range) hitEnemy(P.atk.dmg); else toast('MELESET', '#a29fb8');
+    }
+    if(P.atk && P.atk.t >= P.atk.dur) P.atk = null;
+  }
+
+  const dist = E.x - P.x;
+  switch(E.state){
+    case 'approach':
+      if(dist > 1.35) E.x -= dt*.9; else if(dist < 1.05) E.x += dt*.9;
+      E.wait -= dt;
+      if(E.wait <= 0 && dist < 1.9){
+        E.kind = dist > 1.55 ? 'kick' : (Math.random() < .3 ? 'kick' : 'punch');
+        if(E.kind === 'punch') E.arm ^= 1;
+        E.state = 'windup'; E.t = 0;
+      }
+      break;
+    case 'windup': E.t += dt; if(E.t > EWIND[E.kind]){ E.state = 'strike'; E.t = 0; E.struck = false; } break;
+    case 'strike':
+      E.t += dt;
+      if(!E.struck && E.t > .1){
+        E.struck = true;
+        if(E.x - P.x <= ERANGE[E.kind]) hitPlayer(EDMG[E.kind]); else toast('MELESET', '#a29fb8');
+      }
+      if(E.t > .3){ E.state = 'recover'; E.t = 0; }
+      break;
+    case 'recover': E.t += dt; if(E.t > .6){ E.state = 'approach'; E.wait = .7 + Math.random()*.9; } break;
+    case 'stagger': E.t += dt; if(E.t > .4){ E.state = 'approach'; E.wait = .5 + Math.random()*.6; } break;
+  }
+  E.x = clamp(E.x, P.x + .8, 3.4);
+}
+
+/* ---------- loop ---------- */
+let last = performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt = Math.min((now-last)/1000, .05); last = now;
+  if(phase === 'fight') update(dt);
+  const t = now/1000;
+
+  const pa = P.atk ? Math.sin(Math.min(P.atk.t/P.atk.dur,1)*Math.PI) : 0;
+  const pk = P.atk && P.atk.type === 'kick';
+  pose(F[0], {
+    x:P.x, lunge:pa*(P.atk ? P.atk.lunge : 0), fwd:pa,
+    lean: P.hurt>0 ? -(P.hurt/.35) : (P.bk>.1 ? -.35*P.bk : (pk ? -pa*.5 : pa)),
+    block:P.bk, wind:0, atk:P.atk ? P.atk.type : null, arm:P.arm,
+    hurt:P.hurt>0 ? P.hurt/.35 : 0, glow:P.hurt>0 ? P.hurt/.35 : 0
+  }, t, dt);
+
+  const ew = E.state === 'windup' ? Math.min(E.t/.3,1) : 0;
+  const es = E.state === 'strike' ? Math.sin(Math.min(E.t/.3,1)*Math.PI) : 0;
+  const ek = E.kind === 'kick';
+  pose(F[1], {
+    x:E.x, lunge:es*(ek ? .25 : .3), fwd:es,
+    lean: E.hurt>0 ? -(E.hurt/.35) : (E.state==='windup' ? -ew*.6 : (ek ? -es*.5 : es)),
+    block:0, wind:ew, atk:(E.state==='windup'||E.state==='strike') ? E.kind : null, arm:E.arm,
+    hurt:E.hurt>0 ? E.hurt/.35 : 0,
+    glow:E.hurt>0 ? E.hurt/.35 : (E.state==='windup' ? .35 + .15*Math.sin(t*30) : 0)
+  }, t, dt);
+
+  for(let i=sparks.length-1;i>=0;i--){
+    const s = sparks[i]; s.life -= dt; s.v.y -= 9*dt; s.m.position.addScaledVector(s.v, dt);
+    if(s.life <= 0){ scene.remove(s.m); sparks.splice(i,1); }
+  }
+  shake = Math.max(0, shake - dt);
+  const mx = (P.x + E.x)/2;
+  const d = Math.max(6, 8.6/(0.728*camera.aspect));
+  camera.position.set(mx*.4 + (Math.random()-.5)*shake*.3, 1.7 + (Math.random()-.5)*shake*.3, d);
+  camera.lookAt(mx*.4, .95, 0);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+
+/* ---------- mulai ---------- */
+async function goFull(){
+  try{ await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); }catch{}
+}
+$('startBtn').addEventListener('click', () => {
+  goFull();
+  reset(); held.clear(); queued = null;
+  $('overlay').style.display = 'none'; $('pad').style.display = 'flex';
+  phase = 'ready'; toast('SIAP…');
+  setTimeout(() => { phase = 'fight'; toast('MULAI!', '#ffc400'); }, 1500);
+});
+</script>
+</body>
+</html>
